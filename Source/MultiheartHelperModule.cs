@@ -1,8 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using Celeste.Mod.Meta;
 using Celeste.Mod.MultiheartHelper.Data;
 using Celeste.Mod.MultiheartHelper.Entities;
 using Mono.Cecil.Cil;
+using Monocle;
 using MonoMod.Cil;
 
 namespace Celeste.Mod.MultiheartHelper;
@@ -39,11 +44,51 @@ public class MultiheartHelperModule : EverestModule {
         On.Celeste.AreaData.Load += PostAreaLoad;
         IL.Celeste.OuiJournalProgress.ctor += Hook_OuiJournalProgress_ctor;
         On.Monocle.Scene.BeforeUpdate += Hook_BeforeUpdate;
+        On.Celeste.LevelExit.Begin += PreExitBegin;
         MultiheartModifier.Hook();
         SemipermanentCrumbleBlock.Hook();
         LineMirror.Hook();
         SpinnerBreakController.Load();
         CatelineRefill.Load();
+    }
+
+    private void PreExitBegin(On.Celeste.LevelExit.orig_Begin orig, LevelExit self)
+    {
+        AreaData data = AreaData.Get(self.session);
+        MapMetaCompleteScreen old = data.Meta.CompleteScreen;
+        if(Session.collectedHearts.Count > 0 && multiheartData.TryGetValue(data, out var multiheart))
+        {
+            MapMetaCompleteScreen screen = multiheart.Hearts.FirstOrDefault(h => h.Name == Session.collectedHearts[^1])?.CompleteScreen;
+            if(screen != null)
+            {
+                Logger.Info("MHHLenore", $"Changing endscreen to {screen.Atlas} {string.Join(' ', Session.collectedHearts)}!!!!!");
+                data.Meta.CompleteScreen = screen;
+            }
+        }
+        
+        orig(self);
+        data.Meta.CompleteScreen = old;
+    }
+
+    // private static void Hook_LevelExitBegin(ILContext il)
+    // {
+    //     FieldInfo completeMeta = typeof(LevelExit).GetField("completeMeta", BindingFlags.NonPublic | BindingFlags.Instance);
+    //     ILCursor c = new ILCursor(il);
+    //     Logger.Info("MHHLenore", typeof(RunThread).GetMethod("Start", BindingFlags.Static | BindingFlags.Public).ToString());
+    //     c.GotoNext(MoveType.After, i => i.MatchLdcI4(0));
+    //     c.Index++;
+    //     c.EmitLdarg0();
+    //     c.EmitLdarg0();
+    //     c.EmitLdarg0();
+    //     c.EmitLdfld(completeMeta);
+    //     c.EmitDelegate(CorrectEndscreen);
+    //     c.EmitStfld(completeMeta);
+    // }
+
+    private static MapMetaCompleteScreen CorrectEndscreen(LevelExit self, MapMetaCompleteScreen orig)
+    {
+        AreaData data = AreaData.Get(self.session);
+        return orig;
     }
 
     private void Hook_BeforeUpdate(On.Monocle.Scene.orig_BeforeUpdate orig, Monocle.Scene self)

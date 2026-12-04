@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Celeste.Mod.Meta;
 
 namespace Celeste.Mod.MultiheartHelper;
 
@@ -36,4 +37,6 @@ public class AreaMultiheartData {
 public class HeartInfo {
     public string Name { get; set; }
     public string Texture { get; set; }
+    public string CardSprite { get; set; }
+    public MapMetaCompleteScreen CompleteScreen { get; set; }
 }
