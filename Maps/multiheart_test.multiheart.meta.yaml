@@ -3,7 +3,7 @@ Spacing: -56
 Hearts:
   - Name: blue
     Texture: heartgem0
-    CardSprite: MultiheartHelper/multiheartgem
+    CardSprite: MultiheartHelper/multiheartgem/
     CompleteScreen:
       Atlas: "Endscreens/MultiheartHelper/Blue"
       Start: [0.0, 0.0]
@@ -16,7 +16,7 @@ Hearts:
           Scroll: [0.0]
   - Name: red
     Texture: MultiheartHelper/heartgeminvert
-    CardSprite: collectables/heartgem/1
+    CardSprite: collectables/heartgem/1/
     CompleteScreen:
       Atlas: "Endscreens/MultiheartHelper/Red"
       Start: [0.0, 0.0]

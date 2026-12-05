@@ -6,6 +6,7 @@ using System.Reflection;
 using Celeste.Mod.Meta;
 using Celeste.Mod.MultiheartHelper.Data;
 using Celeste.Mod.MultiheartHelper.Entities;
+using Microsoft.Xna.Framework;
 using Mono.Cecil.Cil;
 using Monocle;
 using MonoMod.Cil;
@@ -50,6 +51,7 @@ public class MultiheartHelperModule : EverestModule {
         On.Celeste.LevelExit.Begin += PreExitBegin;
         IL.Celeste.OuiJournalPoem.PoemLine.Render += Hook_CorrectPoemRender;
         On.Celeste.OuiFileSelectSlot.OnContinueSelected += Hook_ResetMSDCache;
+        On.Celeste.OuiChapterPanel.UpdateStats += ReskinHeart;
         hooks.Add(new ILHook(typeof(OuiFileSelectSlot).GetMethod("orig_Render"), Hook_SaveSlotRender));
         MultiheartModifier.Hook();
         SemipermanentCrumbleBlock.Hook();
@@ -66,6 +68,7 @@ public class MultiheartHelperModule : EverestModule {
         On.Celeste.LevelExit.Begin -= PreExitBegin;
         IL.Celeste.OuiJournalPoem.PoemLine.Render -= Hook_CorrectPoemRender;
         On.Celeste.OuiFileSelectSlot.OnContinueSelected -= Hook_ResetMSDCache;
+        On.Celeste.OuiChapterPanel.UpdateStats -= ReskinHeart;
         foreach(ILHook hook in hooks)
             hook.Dispose();
         IL.Celeste.OuiFileSelectSlot.Render -= Hook_SaveSlotRender;
@@ -74,6 +77,39 @@ public class MultiheartHelperModule : EverestModule {
         LineMirror.Unhook();
         SpinnerBreakController.Unload();
         CatelineRefill.Unload();
+    }
+    
+    private void ReskinHeart(On.Celeste.OuiChapterPanel.orig_UpdateStats orig, OuiChapterPanel self, bool wiggle, bool? overrideStrawberryWiggle, bool? overrideDeathWiggle, bool? overrideHeartWiggle)
+    {
+        if(multiheartData.TryGetValue(self.Area.SID, out var multiheart) && SaveData.TryGetData(self.Area.ID, out var saved))
+        {
+            HeartInfo last = multiheart.Hearts.LastOrDefault(h => saved.unlockedHearts.Contains(h.Name));
+            if(last != null && last.CardSprite != null)
+            {
+                Sprite heart = new Sprite(GFX.Gui, last.CardSprite);
+                heart.CenterOrigin();
+                heart.Justify = new Vector2(0.5f, 0.5f);
+                heart.AddLoop("idle", "spin", 0, 0);
+                heart.AddLoop("spin", "spin", 0.08f, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
+                heart.Play("spin");
+                heart.Position = new Vector2(1920, 1080) * 0.5f;
+                heart.Color = Color.White;
+                self.heart.Sprites[0] = heart;
+            }
+            else
+            {
+                Sprite heart = self.heart.Sprites[0] = GFX.GuiSpriteBank.Create("heartgem0");
+                heart.Visible = false;
+                heart.Play("spin");
+            }
+        }
+        else
+        {
+            Sprite heart = self.heart.Sprites[0] = GFX.GuiSpriteBank.Create("heartgem0");
+            heart.Visible = false;
+            heart.Play("spin");
+        }
+        orig(self, wiggle, overrideStrawberryWiggle, overrideDeathWiggle, overrideHeartWiggle);
     }
 
     private void Hook_ResetMSDCache(On.Celeste.OuiFileSelectSlot.orig_OnContinueSelected orig, OuiFileSelectSlot self)
