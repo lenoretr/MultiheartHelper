@@ -112,5 +112,13 @@ namespace Celeste.Mod.MultiheartHelper.Entities {
             multiheart = null;
             return false;
         }
+
+        public static void Unhook()
+        {
+            On.Celeste.HeartGem.Collect -= HeartGemCollectHook;
+            On.Celeste.HeartGem.RegisterAsCollected -= HeartGemRegisterCollectHook;
+            On.Celeste.HeartGem.Awake -= HeartGemAwake;
+            On.Celeste.Poem.ctor -= PoemCtor;
+        }
     }
 }

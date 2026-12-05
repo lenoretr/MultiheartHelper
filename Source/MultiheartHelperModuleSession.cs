@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Celeste.Mod.MultiheartHelper.Data;
 using Celeste.Mod.MultiheartHelper.UI;
+using YamlDotNet.Serialization;
 
 namespace Celeste.Mod.MultiheartHelper;
 
@@ -14,5 +15,6 @@ public class MultiheartHelperModuleSession : EverestModuleSession
 
     public bool HasCateline = false;
 
+    [YamlIgnore]
     public Queue<TerminalTab.TerminalLine> terminalLines = [];
 }

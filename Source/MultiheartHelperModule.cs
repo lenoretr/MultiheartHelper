@@ -9,6 +9,7 @@ using Celeste.Mod.MultiheartHelper.Entities;
 using Mono.Cecil.Cil;
 using Monocle;
 using MonoMod.Cil;
+using MonoMod.RuntimeDetour;
 
 namespace Celeste.Mod.MultiheartHelper;
 
@@ -24,8 +25,10 @@ public class MultiheartHelperModule : EverestModule {
     public override Type SaveDataType => typeof(MultiheartHelperModuleSaveData);
     public static MultiheartHelperModuleSaveData SaveData => (MultiheartHelperModuleSaveData) Instance._SaveData;
 
-    public static Dictionary<AreaData, MultiheartMetadata> multiheartData = [];
+    public static Dictionary<string, MultiheartMetadata> multiheartData = [];
     public static Dictionary<string, AreaItemMetadata> itemData = [];
+    private static Dictionary<int, MultiheartHelperModuleSaveData> mhhSelect = [];
+    private static List<ILHook> hooks = new();
 
     public MultiheartHelperModule()
     {
@@ -46,11 +49,73 @@ public class MultiheartHelperModule : EverestModule {
         On.Monocle.Scene.BeforeUpdate += Hook_BeforeUpdate;
         On.Celeste.LevelExit.Begin += PreExitBegin;
         IL.Celeste.OuiJournalPoem.PoemLine.Render += Hook_CorrectPoemRender;
+        On.Celeste.OuiFileSelectSlot.OnContinueSelected += Hook_ResetMSDCache;
+        hooks.Add(new ILHook(typeof(OuiFileSelectSlot).GetMethod("orig_Render"), Hook_SaveSlotRender));
         MultiheartModifier.Hook();
         SemipermanentCrumbleBlock.Hook();
         LineMirror.Hook();
         SpinnerBreakController.Load();
         CatelineRefill.Load();
+    }
+
+    public override void Unload()
+    {
+        On.Celeste.AreaData.Load -= PostAreaLoad;
+        IL.Celeste.OuiJournalProgress.ctor -= Hook_OuiJournalProgress_ctor;
+        On.Monocle.Scene.BeforeUpdate -= Hook_BeforeUpdate;
+        On.Celeste.LevelExit.Begin -= PreExitBegin;
+        IL.Celeste.OuiJournalPoem.PoemLine.Render -= Hook_CorrectPoemRender;
+        On.Celeste.OuiFileSelectSlot.OnContinueSelected -= Hook_ResetMSDCache;
+        foreach(ILHook hook in hooks)
+            hook.Dispose();
+        IL.Celeste.OuiFileSelectSlot.Render -= Hook_SaveSlotRender;
+        MultiheartModifier.Unhook();
+        SemipermanentCrumbleBlock.Unhook();
+        LineMirror.Unhook();
+        SpinnerBreakController.Unload();
+        CatelineRefill.Unload();
+    }
+
+    private void Hook_ResetMSDCache(On.Celeste.OuiFileSelectSlot.orig_OnContinueSelected orig, OuiFileSelectSlot self)
+    {
+        orig(self);
+        mhhSelect.Clear();
+    }
+
+    private void Hook_SaveSlotRender(ILContext il)
+    {
+        ILCursor c = new ILCursor(il);
+        c.GotoNext(MoveType.After, i => i.MatchLdstr("heartgem"));
+        c.GotoNext(MoveType.After, i => i.Match(OpCodes.Callvirt));
+        c.Emit(OpCodes.Ldarg_0);
+        c.Emit(OpCodes.Ldloc_S, il.Body.Variables[16]);
+        c.Emit(OpCodes.Ldloc_S, il.Body.Variables[11]);
+        c.EmitDelegate(CorrectSaveSlotTexture);
+    }
+
+    private static MTexture CorrectSaveSlotTexture(MTexture orig, OuiFileSelectSlot self, int side, int index)
+    {
+        if(index >= self.SaveData.LevelSetStats.Areas.Count)
+            return orig;
+
+        string area = self.SaveData.LevelSetStats.Areas[index]?.SID;
+
+        if(!multiheartData.TryGetValue(area, out var multiheart))
+            return orig;
+
+        if(!mhhSelect.TryGetValue(self.SaveData.FileSlot, out var msd)) {
+            string path = Path.Join(UserIO.SavePath, $"{self.SaveData.FileSlot}-modsave-MultiheartHelper.celeste");
+            if(!File.Exists(path))
+                return orig;
+            using StreamReader reader = File.OpenText(path);
+            mhhSelect[self.SaveData.FileSlot] = msd = YamlHelper.Deserializer.Deserialize<MultiheartHelperModuleSaveData>(reader);
+        }
+        if(msd.TryGetData(AreaData.Get(area).ID, out var data) && multiheart.Hearts.Count > 0)
+        {
+            var heart = multiheart.Hearts.LastOrDefault(h => data.unlockedHearts.Contains(h.Name));
+            return MTN.Journal[heart.Texture];
+        }
+        return orig;
     }
 
     private void Hook_CorrectPoemRender(ILContext il)
@@ -70,7 +135,6 @@ public class MultiheartHelperModule : EverestModule {
     {
         if(!poem.EndsWith("_@@}"))
             return poem;
-
         
         try {
             string baseID = poem.Split("_@@@@_")[0]["<INVALID> {".Length..];
@@ -97,7 +161,7 @@ public class MultiheartHelperModule : EverestModule {
             string sid = heartID.Split("_@@_")[0];
             string heart = heartID.Split("_@@_")[1];
 
-            if(multiheartData.TryGetValue(AreaData.Get(sid), out var multiheart))
+            if(multiheartData.TryGetValue(sid, out var multiheart))
             {
                 return MTN.Journal[multiheart.Hearts.FirstOrDefault(h => h.Name == heart)?.Texture ?? orig.AtlasPath];
             }
@@ -114,7 +178,7 @@ public class MultiheartHelperModule : EverestModule {
     {
         AreaData data = AreaData.Get(self.session);
         MapMetaCompleteScreen old = data.Meta.CompleteScreen;
-        if(Session.collectedHearts.Count > 0 && multiheartData.TryGetValue(data, out var multiheart))
+        if(Session.collectedHearts.Count > 0 && multiheartData.TryGetValue(data.SID, out var multiheart))
         {
             MapMetaCompleteScreen screen = multiheart.Hearts.FirstOrDefault(h => h.Name == Session.collectedHearts[^1])?.CompleteScreen;
             if(screen != null)
@@ -165,7 +229,7 @@ public class MultiheartHelperModule : EverestModule {
         c.Emit(OpCodes.Ldloc_2);
         c.Emit(OpCodes.Ldloc, 4);
         c.EmitDelegate<Action<AreaData, List<string>>>((data, list) => {
-            if(multiheartData.TryGetValue(data, out MultiheartMetadata meta) && SaveData.TryGetData(data.ID, out var savedData)) {
+            if(multiheartData.TryGetValue(data.SID, out MultiheartMetadata meta) && SaveData.TryGetData(data.ID, out var savedData)) {
                 list.Clear();
                 foreach(var heart in meta.Hearts) {
                     if (MTN.Journal.Has(heart.Texture))
@@ -182,14 +246,11 @@ public class MultiheartHelperModule : EverestModule {
         c.Emit(OpCodes.Ldloc_2);
         c.Emit(OpCodes.Ldloc, 8);
         c.EmitDelegate(AddHeartIconsHook);
-
     }
 
     private static float AddHeartIconsHook(float value, AreaData data, OuiJournalPage.Row row) {
-        if(!multiheartData.TryGetValue(data, out var meta))
+        if(!multiheartData.TryGetValue(data.SID, out var meta))
             return value;
-
-
         return meta.Spacing;
     }
 
@@ -201,7 +262,7 @@ public class MultiheartHelperModule : EverestModule {
             MultiheartMetadata meta;
             if (Everest.Content.TryGet("Maps/" + map.Mode[0].Path + ".multiheart.meta", out ModAsset metaFile) && metaFile.TryDeserialize(out meta))
             {
-                multiheartData[map] = meta;
+                multiheartData[map.SID] = meta;
             }
 
             AreaItemMetadata itemMeta;
@@ -210,15 +271,5 @@ public class MultiheartHelperModule : EverestModule {
                 itemData[map.Mode[0].Path] = itemMeta;
             }
         }
-    }
-
-
-    public override void Unload()
-    {
-        multiheartData.Clear();
-        SemipermanentCrumbleBlock.Unhook();
-        LineMirror.Unhook();
-        SpinnerBreakController.Unload();
-        CatelineRefill.Unload();
     }
 }
