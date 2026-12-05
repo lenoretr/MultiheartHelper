@@ -22,3 +22,5 @@ MULTIHEARTHELPER_FROM= From:
 MULTIHEARTHELPER_TO= To: 
 
 LENORE_MULTIHEART_GRANNY= mutliheart
+poem_multiheart_test_A_red= Red ass heart
+poem_multiheart_test_A_blue= Blue ass heart

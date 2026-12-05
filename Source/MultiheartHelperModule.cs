@@ -45,11 +45,69 @@ public class MultiheartHelperModule : EverestModule {
         IL.Celeste.OuiJournalProgress.ctor += Hook_OuiJournalProgress_ctor;
         On.Monocle.Scene.BeforeUpdate += Hook_BeforeUpdate;
         On.Celeste.LevelExit.Begin += PreExitBegin;
+        IL.Celeste.OuiJournalPoem.PoemLine.Render += Hook_CorrectPoemRender;
         MultiheartModifier.Hook();
         SemipermanentCrumbleBlock.Hook();
         LineMirror.Hook();
         SpinnerBreakController.Load();
         CatelineRefill.Load();
+    }
+
+    private void Hook_CorrectPoemRender(ILContext il)
+    {
+        FieldInfo text = typeof(OuiJournalPoem).GetNestedType("PoemLine", BindingFlags.NonPublic).GetField("Text");
+        ILCursor c = new ILCursor(il);
+        c.GotoNext(MoveType.After, i => i.MatchCallvirt<Atlas>("get_Item"));
+        c.Emit(OpCodes.Ldarg_0);
+        c.Emit(OpCodes.Ldfld, text); 
+        c.EmitDelegate(CorrectTexture);
+        
+        c.GotoNext(MoveType.After, i => i.MatchLdfld(text));
+        c.EmitDelegate(CorrectPoem);
+    }
+
+    private static string CorrectPoem(string poem)
+    {
+        if(!poem.EndsWith("_@@}"))
+            return poem;
+
+        
+        try {
+            string baseID = poem.Split("_@@@@_")[0]["<INVALID> {".Length..];
+            string heartID = poem.Split("_@@@@_")[^1][..^4];
+            string sid = heartID.Split("_@@_")[0];
+            string heart = heartID.Split("_@@_")[1];
+
+            return Dialog.Clean($"{baseID}_{heart}");
+        }
+        catch(IndexOutOfRangeException)
+        {
+            return poem;
+        }
+    }
+
+    private static MTexture CorrectTexture(MTexture orig, string poem)
+    {
+        if(!poem.EndsWith("_@@}"))
+            return orig;
+
+        try {
+            string baseID = poem.Split("_@@@@_")[0];
+            string heartID = poem.Split("_@@@@_")[^1][..^4];
+            string sid = heartID.Split("_@@_")[0];
+            string heart = heartID.Split("_@@_")[1];
+
+            if(multiheartData.TryGetValue(AreaData.Get(sid), out var multiheart))
+            {
+                return MTN.Journal[multiheart.Hearts.FirstOrDefault(h => h.Name == heart)?.Texture ?? orig.AtlasPath];
+            }
+            return orig;
+        }
+        catch(IndexOutOfRangeException)
+        {
+            return orig;
+        }
+    
     }
 
     private void PreExitBegin(On.Celeste.LevelExit.orig_Begin orig, LevelExit self)
@@ -84,12 +142,6 @@ public class MultiheartHelperModule : EverestModule {
     //     c.EmitDelegate(CorrectEndscreen);
     //     c.EmitStfld(completeMeta);
     // }
-
-    private static MapMetaCompleteScreen CorrectEndscreen(LevelExit self, MapMetaCompleteScreen orig)
-    {
-        AreaData data = AreaData.Get(self.session);
-        return orig;
-    }
 
     private void Hook_BeforeUpdate(On.Monocle.Scene.orig_BeforeUpdate orig, Monocle.Scene self)
     {

@@ -68,9 +68,13 @@ namespace Celeste.Mod.MultiheartHelper.Entities {
 
         private static void HeartGemRegisterCollectHook(On.Celeste.HeartGem.orig_RegisterAsCollected orig, HeartGem self, Level level, string poemID)
         {
-            orig(self, level, poemID);
-            if(TryGetMatchingMultiheart(self, out var _))
+            if(TryGetMatchingMultiheart(self, out var multiheart)) {
+                poemID += $"_@@@@_{level.Session.Area.SID}_@@_{multiheart.heartName}_@@";
+                orig(self, level, poemID);
                 level.Session.HeartGem = false;
+                return;
+            }
+            orig(self, level, poemID);
         }
 
         private static void HeartGemAwake(On.Celeste.HeartGem.orig_Awake orig, HeartGem self, Scene scene)
