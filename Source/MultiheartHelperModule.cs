@@ -121,20 +121,19 @@ public class MultiheartHelperModule : EverestModule {
     private void Hook_SaveSlotRender(ILContext il)
     {
         ILCursor c = new ILCursor(il);
-        c.GotoNext(MoveType.After, i => i.MatchLdstr("heartgem"));
-        c.GotoNext(MoveType.After, i => i.Match(OpCodes.Callvirt));
-        c.Emit(OpCodes.Ldarg_0);
-        c.Emit(OpCodes.Ldloc_S, il.Body.Variables[16]);
-        c.Emit(OpCodes.Ldloc_S, il.Body.Variables[11]);
-        c.EmitDelegate(CorrectSaveSlotTexture);
+        c.GotoNext(MoveType.Before, instr => instr.MatchLdstr("heartgem"));
+        //IL_028f: brfalse.s    IL_02ce
+        c.GotoPrev(MoveType.Before, instr => instr.MatchBrfalse(out _));
+        c.EmitLdarg0();
+        c.EmitLdloc(17);
+        c.EmitLdloc(16);
+        c.EmitLdloc(14);
+        c.EmitDelegate(ShouldRenderVanilla);
     }
 
-    private static MTexture CorrectSaveSlotTexture(MTexture orig, OuiFileSelectSlot self, int side, int index)
-    {
-        if(index >= self.SaveData.LevelSetStats.Areas.Count)
-            return orig;
-
-        string area = self.SaveData.LevelSetStats.Areas[index]?.SID;
+    private static bool ShouldRenderVanilla(bool orig, OuiFileSelectSlot self, int pseudoSide, int heartIndex, Vector2 position) {
+        if (heartIndex >= self.SaveData.LevelSetStats.Areas.Count) return orig;
+        string area = self.SaveData.LevelSetStats.Areas[heartIndex]?.SID;
 
         if(!multiheartData.TryGetValue(area, out var multiheart))
             return orig;
@@ -146,11 +145,18 @@ public class MultiheartHelperModule : EverestModule {
             using StreamReader reader = File.OpenText(path);
             mhhSelect[self.SaveData.FileSlot] = msd = YamlHelper.Deserializer.Deserialize<MultiheartHelperModuleSaveData>(reader);
         }
-        if(msd.TryGetData(AreaData.Get(area).ID, out var data) && multiheart.Hearts.Count > 0)
-        {
-            var heart = multiheart.Hearts.LastOrDefault(h => data.unlockedHearts.Contains(h.Name));
-            return MTN.Journal[heart.Texture];
+        if(msd.TryGetData(AreaData.Get(area).ID, out var data)) {
+            var toRender = multiheart.Hearts.FindAll(heart => data.unlockedHearts.Contains(heart.Name));
+            var startPos = new Vector2(-(toRender.Count-1)/2f, (toRender.Count-1)/2f);
+            foreach (var heart in toRender) {
+                MTN.FileSelect[heart.Texture].DrawCentered(position + new Vector2(0.0f, pseudoSide * 14) + startPos * multiheart.Spacing * 0.2f);
+                startPos += new Vector2(1, -1);
+            }
+            // var heart = multiheart.Hearts.LastOrDefault(h => data.unlockedHearts.Contains(h.Name));
+
+            return false;
         }
+
         return orig;
     }
 
@@ -192,14 +198,14 @@ public class MultiheartHelperModule : EverestModule {
             return orig;
 
         try {
-            string baseID = poem.Split("_@@@@_")[0];
+            string baseID = poem.Split("_@@@@_")[0]["<INVALID> {".Length..];
             string heartID = poem.Split("_@@@@_")[^1][..^4];
             string sid = heartID.Split("_@@_")[0];
             string heart = heartID.Split("_@@_")[1];
 
             if(multiheartData.TryGetValue(sid, out var multiheart))
             {
-                return MTN.Journal[multiheart.Hearts.FirstOrDefault(h => h.Name == heart)?.Texture ?? orig.AtlasPath];
+                return MTN.Journal[multiheart.Hearts.FirstOrDefault(h => h.Name.ToLower() == heart)?.Texture ?? orig.AtlasPath];
             }
             return orig;
         }
@@ -298,7 +304,7 @@ public class MultiheartHelperModule : EverestModule {
             MultiheartMetadata meta;
             if (Everest.Content.TryGet("Maps/" + map.Mode[0].Path + ".multiheart.meta", out ModAsset metaFile) && metaFile.TryDeserialize(out meta))
             {
-                multiheartData[map.SID] = meta;
+                multiheartData[map.SID] = multiheartData[map.SID.ToLower().DialogKeyify()] = meta;
             }
 
             AreaItemMetadata itemMeta;
